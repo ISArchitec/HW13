@@ -101,6 +101,78 @@ def test_registered_chat_callback_saves_chat_with_server_counter(server_case):
     assert server_case.storage.save_chat.call_args.args[0].id == final_id
 
 
+def test_registered_chat_callback_saves_complete_chat(server_case):
+    server_case.server.run()
+    on_chat_created = server_case.receiver.subscribe_on_chat_created.call_args.args[0]
+
+    on_chat_created(0xABC)
+
+    saved_chat = server_case.storage.save_chat.call_args.args[0]
+    assert (saved_chat.id, saved_chat.server_id, saved_chat.messages) == (
+        (3 << 32) | 0xABC, 17, [],
+    )
+    server_case.storage.save_chat.assert_called_once_with(saved_chat)
+
+
+def test_registered_chat_callback_advances_server_counter(server_case):
+    server_case.server.run()
+    on_chat_created = server_case.receiver.subscribe_on_chat_created.call_args.args[0]
+
+    on_chat_created(7)
+
+    assert server_case.settings.next_chat_counter == 4
+
+
+@pytest.mark.parametrize(
+    "server_counter, expected_id, next_counter",
+    (
+        (0, 7, 0),
+        (1, (1 << 32) | 7, 2),
+        (0xFFFFFFFF, (0xFFFFFFFF << 32) | 7, 0),
+    ),
+)
+def test_registered_chat_callback_handles_server_counter_boundary(
+    server_case, server_counter, expected_id, next_counter,
+):
+    server_case.settings.next_chat_counter = server_counter
+    server_case.server.run()
+    on_chat_created = server_case.receiver.subscribe_on_chat_created.call_args.args[0]
+
+    final_id = on_chat_created(7)
+
+    assert final_id == expected_id
+    assert server_case.settings.next_chat_counter == next_counter
+
+
+def test_registered_chat_callback_propagates_storage_failure_after_counter_advance(server_case):
+    server_case.storage.save_chat.side_effect = OSError("storage failed")
+    server_case.server.run()
+    on_chat_created = server_case.receiver.subscribe_on_chat_created.call_args.args[0]
+
+    with pytest.raises(OSError, match="storage failed"):
+        on_chat_created(7)
+    assert server_case.settings.next_chat_counter == 4
+
+
+@pytest.mark.parametrize("local_id", (-1, 0x100000000))
+def test_registered_chat_callback_rejects_invalid_local_id_without_counter_advance(server_case, local_id):
+    server_case.server.run()
+    on_chat_created = server_case.receiver.subscribe_on_chat_created.call_args.args[0]
+
+    with pytest.raises(ValueError, match="Local chat ID"):
+        on_chat_created(local_id)
+    assert server_case.settings.next_chat_counter == 3
+
+
+def test_registered_chat_callback_does_not_save_invalid_local_id(server_case):
+    server_case.server.run()
+    on_chat_created = server_case.receiver.subscribe_on_chat_created.call_args.args[0]
+
+    with pytest.raises(ValueError, match="Local chat ID"):
+        on_chat_created(-1)
+    server_case.storage.save_chat.assert_not_called()
+
+
 def test_run_rejects_repeated_start(server_case):
     server_case.server.run()
 
