@@ -5,17 +5,17 @@ from .message_view import MessageView
 
 class IModelSubscriber(ABC):
     @abstractmethod
-    def onClientConnected(self) -> None:
+    def on_client_connected(self) -> None:
         ...
 
     @abstractmethod
-    def showChatIds(self, chat_ids: list[int]) -> None:
+    def show_chat_ids(self, chat_ids: list[int]) -> None:
         ...
 
     @abstractmethod
-    def showChat(self, id: int, ip: int, port: int) -> None:
+    def show_chat(self, id: int, ip: int, port: int) -> None:
         ...
 
     @abstractmethod
-    def showMessages(self, messages: list[MessageView]) -> None:
+    def show_messages(self, messages: list[MessageView]) -> None:
         ...
