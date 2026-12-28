@@ -12,6 +12,7 @@ from application.message import Message
 
 
 DATE = datetime(2026, 12, 28, 12, 30)
+MESSAGE_ID = (7, 1)
 
 
 @pytest.fixture
@@ -21,14 +22,14 @@ def strategy():
 
 def stored_message(storage, strategy):
     return Message.from_fields(
-        7, storage, strategy, text="Hello", sent=True, sender_name="Alice", date=DATE,
+        MESSAGE_ID, storage, strategy, text="Hello", sent=True, sender_name="Alice", date=DATE,
     )
 
 
 def test_constructor_does_not_read_message_storage(strategy):
     storage = Mock(spec=IMessageStorage)
 
-    Message(7, storage, strategy)
+    Message(MESSAGE_ID, storage, strategy)
 
     storage.get_message.assert_not_called()
 
@@ -36,19 +37,19 @@ def test_constructor_does_not_read_message_storage(strategy):
 def test_first_property_access_loads_all_fields_once(strategy):
     storage = Mock(spec=IMessageStorage)
     storage.get_message.return_value = stored_message(storage, strategy)
-    message = Message(7, storage, strategy)
+    message = Message(MESSAGE_ID, storage, strategy)
 
     assert (message.text, message.sent, message.sender_name, message.date) == (
         "Hello", True, "Alice", DATE,
     )
-    storage.get_message.assert_called_once_with(7)
+    storage.get_message.assert_called_once_with(MESSAGE_ID)
 
 
 def test_loaded_factory_accepts_nullable_fields_without_storage_access(strategy):
     storage = Mock(spec=IMessageStorage)
 
     message = Message.from_fields(
-        7, storage, strategy, text=None, sent=None, sender_name=None, date=None,
+        MESSAGE_ID, storage, strategy, text=None, sent=None, sender_name=None, date=None,
     )
 
     assert (message.text, message.sent, message.sender_name, message.date) == (
@@ -60,20 +61,20 @@ def test_loaded_factory_accepts_nullable_fields_without_storage_access(strategy)
 def test_nullable_fields_from_storage_are_cached(strategy):
     storage = Mock(spec=IMessageStorage)
     storage.get_message.return_value = Message.from_fields(
-        7, storage, strategy, text=None, sent=None, sender_name=None, date=None,
+        MESSAGE_ID, storage, strategy, text=None, sent=None, sender_name=None, date=None,
     )
-    message = Message(7, storage, strategy)
+    message = Message(MESSAGE_ID, storage, strategy)
 
     assert (message.text, message.sent, message.sender_name, message.date) == (
         None, None, None, None,
     )
-    storage.get_message.assert_called_once_with(7)
+    storage.get_message.assert_called_once_with(MESSAGE_ID)
 
 
 def test_failed_load_can_be_retried(strategy):
     storage = Mock(spec=IMessageStorage)
     storage.get_message.side_effect = [OSError("temporary failure"), stored_message(storage, strategy)]
-    message = Message(7, storage, strategy)
+    message = Message(MESSAGE_ID, storage, strategy)
 
     with pytest.raises(OSError, match="temporary failure"):
         _ = message.text
@@ -83,8 +84,8 @@ def test_failed_load_can_be_retried(strategy):
 
 def test_unloaded_storage_result_is_rejected(strategy):
     storage = Mock(spec=IMessageStorage)
-    storage.get_message.return_value = Message(7, storage, strategy)
-    message = Message(7, storage, strategy)
+    storage.get_message.return_value = Message(MESSAGE_ID, storage, strategy)
+    message = Message(MESSAGE_ID, storage, strategy)
 
     with pytest.raises(ValueError, match="unloaded"):
         _ = message.text
@@ -98,12 +99,12 @@ def test_unloaded_storage_result_is_rejected(strategy):
 def test_property_assignment_loads_then_changes_one_field(field, replacement, strategy):
     storage = Mock(spec=IMessageStorage)
     storage.get_message.return_value = stored_message(storage, strategy)
-    message = Message(7, storage, strategy)
+    message = Message(MESSAGE_ID, storage, strategy)
 
     setattr(message, field, replacement)
 
     assert getattr(message, field) == replacement
-    storage.get_message.assert_called_once_with(7)
+    storage.get_message.assert_called_once_with(MESSAGE_ID)
 
 
 def test_property_assignment_on_loaded_message_does_not_read_storage(strategy):
@@ -119,12 +120,12 @@ def test_property_assignment_on_loaded_message_does_not_read_storage(strategy):
 def test_property_assignment_preserves_other_loaded_fields(strategy):
     storage = Mock(spec=IMessageStorage)
     storage.get_message.return_value = stored_message(storage, strategy)
-    message = Message(7, storage, strategy)
+    message = Message(MESSAGE_ID, storage, strategy)
 
     message.text = "Updated"
 
     assert (message.sent, message.sender_name, message.date) == (True, "Alice", DATE)
-    storage.get_message.assert_called_once_with(7)
+    storage.get_message.assert_called_once_with(MESSAGE_ID)
 
 
 def test_concurrent_readers_receive_cached_fields(strategy):
@@ -144,7 +145,7 @@ def test_concurrent_readers_receive_cached_fields(strategy):
         return getattr(message, field)
 
     storage.get_message.side_effect = fetch
-    message = Message(7, storage, strategy)
+    message = Message(MESSAGE_ID, storage, strategy)
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         text_result = pool.submit(read, "text")
@@ -157,7 +158,7 @@ def test_concurrent_readers_receive_cached_fields(strategy):
 
         assert (text_result.result(timeout=5), sender_result.result(timeout=5)) == ("Hello", "Alice")
 
-    storage.get_message.assert_called_once_with(7)
+    storage.get_message.assert_called_once_with(MESSAGE_ID)
 
 
 def test_serialize_passes_message_dictionary_to_strategy(strategy):
@@ -167,7 +168,7 @@ def test_serialize_passes_message_dictionary_to_strategy(strategy):
 
     assert message.serialize() == b"encoded"
     strategy.serialize_dict.assert_called_once_with({
-        "id": 7, "text": "Hello", "sent": True, "sender_name": "Alice",
+        "id": [7, 1], "text": "Hello", "sent": True, "sender_name": "Alice",
         "date": "2026-12-28T12:30:00",
     })
 
@@ -175,25 +176,25 @@ def test_serialize_passes_message_dictionary_to_strategy(strategy):
 def test_serialize_loads_message_from_storage_once(strategy):
     storage = Mock(spec=IMessageStorage)
     storage.get_message.return_value = stored_message(storage, strategy)
-    message = Message(7, storage, strategy)
+    message = Message(MESSAGE_ID, storage, strategy)
 
     message.serialize()
     message.serialize()
 
-    storage.get_message.assert_called_once_with(7)
+    storage.get_message.assert_called_once_with(MESSAGE_ID)
     assert strategy.serialize_dict.call_count == 2
 
 
 def test_serialize_preserves_nullable_fields(strategy):
     storage = Mock(spec=IMessageStorage)
     message = Message.from_fields(
-        7, storage, strategy, text=None, sent=None, sender_name=None, date=None,
+        MESSAGE_ID, storage, strategy, text=None, sent=None, sender_name=None, date=None,
     )
 
     message.serialize()
 
     strategy.serialize_dict.assert_called_once_with({
-        "id": 7, "text": None, "sent": None, "sender_name": None, "date": None,
+        "id": [7, 1], "text": None, "sent": None, "sender_name": None, "date": None,
     })
     storage.get_message.assert_not_called()
 
@@ -201,7 +202,7 @@ def test_serialize_preserves_nullable_fields(strategy):
 def test_serialize_does_not_call_strategy_when_storage_fails(strategy):
     storage = Mock(spec=IMessageStorage)
     storage.get_message.side_effect = OSError("storage failed")
-    message = Message(7, storage, strategy)
+    message = Message(MESSAGE_ID, storage, strategy)
 
     with pytest.raises(OSError, match="storage failed"):
         message.serialize()
@@ -212,13 +213,13 @@ def test_serialize_does_not_call_strategy_when_storage_fails(strategy):
 def test_create_from_bytes_populates_message_without_storage_read(strategy):
     storage = Mock(spec=IMessageStorage)
     strategy.deserialize_dict.return_value = {
-        "id": 7, "text": "Hello", "sent": True, "sender_name": "Alice",
+        "id": [7, 1], "text": "Hello", "sent": True, "sender_name": "Alice",
         "date": "2026-12-28T12:30:00",
     }
     message = Message.create_from_bytes(b"encoded", storage, strategy)
 
     assert (message.id, message.text, message.sent, message.sender_name, message.date) == (
-        7, "Hello", True, "Alice", DATE,
+        MESSAGE_ID, "Hello", True, "Alice", DATE,
     )
     storage.get_message.assert_not_called()
 
@@ -226,7 +227,7 @@ def test_create_from_bytes_populates_message_without_storage_read(strategy):
 def test_create_from_bytes_passes_exact_bytes_to_strategy(strategy):
     storage = Mock(spec=IMessageStorage)
     strategy.deserialize_dict.return_value = {
-        "id": 7, "text": None, "sent": None, "sender_name": None, "date": None,
+        "id": [7, 1], "text": None, "sent": None, "sender_name": None, "date": None,
     }
     Message.create_from_bytes(b"\x00\xff", storage, strategy)
 
@@ -236,12 +237,12 @@ def test_create_from_bytes_passes_exact_bytes_to_strategy(strategy):
 def test_create_from_bytes_accepts_nullable_fields(strategy):
     storage = Mock(spec=IMessageStorage)
     strategy.deserialize_dict.return_value = {
-        "id": 7, "text": None, "sent": None, "sender_name": None, "date": None,
+        "id": [7, 1], "text": None, "sent": None, "sender_name": None, "date": None,
     }
     message = Message.create_from_bytes(b"encoded", storage, strategy)
 
     assert (message.id, message.text, message.sent, message.sender_name, message.date) == (
-        7, None, None, None, None,
+        MESSAGE_ID, None, None, None, None,
     )
     storage.get_message.assert_not_called()
 
@@ -249,20 +250,20 @@ def test_create_from_bytes_accepts_nullable_fields(strategy):
 def test_create_from_bytes_uses_id_from_dictionary(strategy):
     storage = Mock(spec=IMessageStorage)
     strategy.deserialize_dict.return_value = {
-        "id": 8, "text": "Other", "sent": False, "sender_name": "Bob",
+        "id": [8, 2], "text": "Other", "sent": False, "sender_name": "Bob",
         "date": "2027-01-01T00:00:00",
     }
 
     message = Message.create_from_bytes(b"encoded", storage, strategy)
 
-    assert message.id == 8
+    assert message.id == (8, 2)
     storage.get_message.assert_not_called()
 
 
 def test_create_from_bytes_rejects_invalid_date_without_storage_read(strategy):
     storage = Mock(spec=IMessageStorage)
     strategy.deserialize_dict.return_value = {
-        "id": 7, "text": "Other", "sent": False, "sender_name": "Bob",
+        "id": [7, 1], "text": "Other", "sent": False, "sender_name": "Bob",
         "date": "not a date",
     }
     with pytest.raises(ValueError):
@@ -274,7 +275,7 @@ def test_create_from_bytes_rejects_invalid_date_without_storage_read(strategy):
 def test_create_from_bytes_rejects_missing_field_without_storage_read(strategy):
     storage = Mock(spec=IMessageStorage)
     strategy.deserialize_dict.return_value = {
-        "id": 7, "text": "Other", "sent": False, "date": None,
+        "id": [7, 1], "text": "Other", "sent": False, "date": None,
     }
 
     with pytest.raises(KeyError, match="sender_name"):
@@ -293,7 +294,7 @@ def test_create_from_bytes_propagates_strategy_failure_without_storage_read(stra
     storage.get_message.assert_not_called()
 
 
-@pytest.mark.parametrize("message_id", (0, 7, 0x100000000))
+@pytest.mark.parametrize("message_id", ((0, 1), (7, 2), (0x100000000, 3)))
 @pytest.mark.parametrize("date", (DATE, datetime(2026, 12, 28, 12, 30, 1, 123456, timezone.utc), None))
 def test_message_round_trip_through_dictionary_strategy(message_id, date, strategy):
     storage = Mock(spec=IMessageStorage)

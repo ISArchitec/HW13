@@ -8,7 +8,8 @@ from application.i_chat_storage import IChatStorage
 from application.i_message_storage import IMessageStorage
 from application.i_model_subscriber import IModelSubscriber
 from application.i_sender import ISender
-from application.network import Receiver
+from application.i_serialization_strategy import ISerializationStrategy
+from application.receiver import Receiver
 from application.server import Server
 from application.settings import Settings
 
@@ -22,13 +23,16 @@ def server_case():
     settings = Settings(port=8080, server_id=17, user_name="Alice", next_chat_counter=3)
     sender = Mock(spec=ISender)
     message_storage = Mock(spec=IMessageStorage)
+    strategy = Mock(spec=ISerializationStrategy)
     server = Server(
         port=8080, clients=clients, chat_storage=storage, receiver=receiver,
         subscriber=subscriber, settings=settings, sender=sender, message_storage=message_storage,
+        strategy=strategy,
     )
     return SimpleNamespace(
         server=server, clients=clients, storage=storage, receiver=receiver,
         subscriber=subscriber, settings=settings, sender=sender, message_storage=message_storage,
+        strategy=strategy,
     )
 
 
@@ -112,6 +116,19 @@ def test_registered_chat_callback_saves_complete_chat(server_case):
         (3 << 32) | 0xABC, 17, [],
     )
     server_case.storage.save_chat.assert_called_once_with(saved_chat)
+
+
+def test_registered_chat_passes_settings_name_to_outgoing_messages(server_case):
+    server_case.strategy.serialize_dict.return_value = b"wire message"
+    server_case.server.run()
+    on_chat_created = server_case.receiver.subscribe_on_chat_created.call_args.args[0]
+    on_chat_created(7)
+    chat = server_case.storage.save_chat.call_args.args[0]
+
+    chat.send_message("Hello")
+
+    message = server_case.message_storage.save_message.call_args.args[0]
+    assert (message.sender_name, message.id[1]) == (server_case.settings.user_name, 1)
 
 
 def test_registered_chat_callback_advances_server_counter(server_case):

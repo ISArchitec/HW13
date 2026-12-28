@@ -10,7 +10,7 @@ from .i_serialization_strategy import ISerializationStrategy
 
 class Message:
     def __init__(
-        self, id: int, storage: IMessageStorage, strategy: ISerializationStrategy,
+        self, id: tuple[int, int], storage: IMessageStorage, strategy: ISerializationStrategy,
     ) -> None:
         self.id = id
         self._storage = storage
@@ -25,7 +25,7 @@ class Message:
     @classmethod
     def from_fields(
         cls,
-        id: int,
+        id: tuple[int, int],
         storage: IMessageStorage,
         strategy: ISerializationStrategy,
         *,
@@ -105,7 +105,7 @@ class Message:
         self._load()
         with self._load_lock:
             data: dict[str, object] = {
-                "id": self.id,
+                "id": list(self.id),
                 "text": self._text,
                 "sent": self._sent,
                 "sender_name": self._sender_name,
@@ -120,8 +120,9 @@ class Message:
         fields = strategy.deserialize_dict(data)
         date_value = fields["date"]
         date = datetime.fromisoformat(cast(str, date_value)) if date_value is not None else None
+        chat_id, message_number = cast(list[int], fields["id"])
         return Message.from_fields(
-            cast(int, fields["id"]),
+            (chat_id, message_number),
             storage,
             strategy,
             text=cast(str | None, fields["text"]),

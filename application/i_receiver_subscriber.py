@@ -4,5 +4,5 @@ from typing import BinaryIO
 
 class IReceiverSubscriber(ABC):
     @abstractmethod
-    def receive_message(self, data: BinaryIO) -> None:
+    def receive_message(self, data: BinaryIO) -> int:
         ...

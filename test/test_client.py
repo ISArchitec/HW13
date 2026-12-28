@@ -5,7 +5,9 @@ import pytest
 
 from application import Client, ClientData, IModelSubscriber
 from application.i_message_storage import IMessageStorage
-from application.network import Receiver, Sender
+from application.i_serialization_strategy import ISerializationStrategy
+from application.receiver import Receiver
+from application.sender import Sender
 from application.settings import Settings
 
 
@@ -14,16 +16,19 @@ def client_case():
     data = ClientData(port=8080, ip=0x7F000001)
     storage = Mock()
     sender = Mock(spec=Sender)
+    sender.send.return_value = 1
     sender.create_chat.side_effect = lambda local_id: (0x12345678 << 32) | local_id
     receiver = Mock(spec=Receiver)
     sender.init.return_value = receiver
     settings = Settings(port=8080, server_id=0x87654321, user_name="Alice", next_chat_counter=0x12345678)
     subscriber = Mock(spec=IModelSubscriber)
     message_storage = Mock(spec=IMessageStorage)
-    client = Client(data, storage, sender, settings, subscriber, message_storage)
+    strategy = Mock(spec=ISerializationStrategy)
+    client = Client(data, storage, sender, settings, subscriber, message_storage, strategy)
     return SimpleNamespace(
         client=client, data=data, storage=storage, sender=sender, receiver=receiver,
         settings=settings, subscriber=subscriber, message_storage=message_storage,
+        strategy=strategy,
     )
 
 
@@ -35,7 +40,9 @@ def test_connect_initializes_sender_starts_receiver_then_notifies(client_case):
 
     client_case.client.connect()
 
-    assert calls.mock_calls == [call.init(client_case.settings.server_id), call.run(), call.notify()]
+    assert calls.mock_calls == [
+        call.init(client_case.settings.server_id), call.run(), call.notify(),
+    ]
 
 
 @pytest.mark.parametrize("next_chat_counter", (0, 1, 0xFFFFFFFF))
@@ -128,6 +135,15 @@ def test_connect_does_not_notify_when_sender_init_fails(client_case):
     client_case.subscriber.on_client_connected.assert_not_called()
 
 
+def test_connect_does_not_start_receiver_when_sender_init_fails(client_case):
+    client_case.sender.init.side_effect = OSError("connection failed")
+
+    with pytest.raises(OSError, match="connection failed"):
+        client_case.client.connect()
+
+    client_case.receiver.run.assert_not_called()
+
+
 def test_connect_does_not_notify_when_receiver_run_fails(client_case):
     client_case.receiver.run.side_effect = RuntimeError("receiver failed")
 
@@ -193,6 +209,18 @@ def test_create_new_chat_saves_chat_with_final_id(client_case):
     saved_chat = client_case.storage.save_chat.call_args.args[0]
     assert final_id == saved_chat.id == 0x1234567812345678
     assert (saved_chat.server_id, saved_chat.messages) == (client_case.settings.server_id, [])
+
+
+def test_create_new_chat_passes_settings_name_to_outgoing_messages(client_case):
+    client_case.strategy.serialize_dict.return_value = b"wire message"
+    client_case.client.connect()
+    client_case.client.create_new_chat()
+    chat = client_case.storage.save_chat.call_args.args[0]
+
+    chat.send_message("Hello")
+
+    message = client_case.message_storage.save_message.call_args.args[0]
+    assert (message.sender_name, message.id[1]) == (client_case.settings.user_name, 1)
 
 
 def test_create_new_chat_trusts_sender_final_id(client_case):

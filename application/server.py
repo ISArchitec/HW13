@@ -6,7 +6,8 @@ from .i_chat_storage import IChatStorage
 from .i_model_subscriber import IModelSubscriber
 from .i_message_storage import IMessageStorage
 from .i_sender import ISender
-from .network import Receiver
+from .i_serialization_strategy import ISerializationStrategy
+from .receiver import Receiver
 from .settings import Settings
 
 
@@ -21,6 +22,7 @@ class Server:
         settings: Settings,
         sender: ISender,
         message_storage: IMessageStorage,
+        strategy: ISerializationStrategy,
     ) -> None:
         self._port = port
         self._clients = clients
@@ -30,6 +32,7 @@ class Server:
         self._settings = settings
         self._sender = sender
         self._message_storage = message_storage
+        self._strategy = strategy
         self._active_chat: Chat | None = None
         self._running = False
         self._chat_creation_lock = Lock()
@@ -62,7 +65,10 @@ class Server:
             server_id = self._settings.next_chat_counter
             final_id = Chat.create_chat(local_id, server_id)
             self._settings.take_next_chat_counter()
-            chat = Chat(final_id, self._settings.server_id, [], self._sender, self._message_storage)
+            chat = Chat(
+                final_id, self._settings.server_id, [], self._sender,
+                self._message_storage, self._strategy, self._settings.user_name, True,
+            )
             self._chat_storage.save_chat(chat)
             return final_id
 

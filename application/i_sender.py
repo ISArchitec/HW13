@@ -4,5 +4,5 @@ from typing import BinaryIO
 
 class ISender(ABC):
     @abstractmethod
-    def send(self, data: BinaryIO) -> None:
+    def send(self, data: BinaryIO) -> int:
         ...

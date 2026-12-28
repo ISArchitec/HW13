@@ -5,7 +5,9 @@ from .client_data import ClientData
 from .i_chat_storage import IChatStorage
 from .i_message_storage import IMessageStorage
 from .i_model_subscriber import IModelSubscriber
-from .network import Receiver, Sender
+from .i_serialization_strategy import ISerializationStrategy
+from .receiver import Receiver
+from .sender import Sender
 from .settings import Settings
 
 
@@ -18,6 +20,7 @@ class Client:
         settings: Settings,
         subscriber: IModelSubscriber,
         message_storage: IMessageStorage,
+        strategy: ISerializationStrategy,
     ) -> None:
         self._data = data
         self._chat_storage = chat_storage
@@ -26,6 +29,7 @@ class Client:
         self._settings = settings
         self._subscriber = subscriber
         self._message_storage = message_storage
+        self._strategy = strategy
         self._active_chat: Chat | None = None
 
     def __enter__(self) -> "Client":
@@ -57,7 +61,10 @@ class Client:
             raise RuntimeError("Client is not connected")
         local_id = self._settings.take_next_chat_counter()
         final_id = self._sender.create_chat(local_id)
-        chat = Chat(final_id, self._settings.server_id, [], self._sender, self._message_storage)
+        chat = Chat(
+            final_id, self._settings.server_id, [], self._sender,
+            self._message_storage, self._strategy, self._settings.user_name, False,
+        )
         self._chat_storage.save_chat(chat)
         return final_id
 

@@ -6,7 +6,7 @@ message_t = TypeVar("message_t")
 
 class IMessageStorage(ABC, Generic[message_t]):
     @abstractmethod
-    def get_message(self, id: int) -> message_t:
+    def get_message(self, id: tuple[int, int]) -> message_t:
         """Return a fully loaded item for the requested ID."""
         ...
 
