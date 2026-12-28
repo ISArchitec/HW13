@@ -215,12 +215,10 @@ def test_create_from_bytes_populates_message_without_storage_read(strategy):
         "id": 7, "text": "Hello", "sent": True, "sender_name": "Alice",
         "date": "2026-12-28T12:30:00",
     }
-    message = Message(7, storage, strategy)
+    message = Message.create_from_bytes(b"encoded", storage, strategy)
 
-    message.create_from_bytes(b"encoded")
-
-    assert (message.text, message.sent, message.sender_name, message.date) == (
-        "Hello", True, "Alice", DATE,
+    assert (message.id, message.text, message.sent, message.sender_name, message.date) == (
+        7, "Hello", True, "Alice", DATE,
     )
     storage.get_message.assert_not_called()
 
@@ -230,9 +228,7 @@ def test_create_from_bytes_passes_exact_bytes_to_strategy(strategy):
     strategy.deserialize_dict.return_value = {
         "id": 7, "text": None, "sent": None, "sender_name": None, "date": None,
     }
-    message = Message(7, storage, strategy)
-
-    message.create_from_bytes(b"\x00\xff")
+    Message.create_from_bytes(b"\x00\xff", storage, strategy)
 
     strategy.deserialize_dict.assert_called_once_with(b"\x00\xff")
 
@@ -242,88 +238,73 @@ def test_create_from_bytes_accepts_nullable_fields(strategy):
     strategy.deserialize_dict.return_value = {
         "id": 7, "text": None, "sent": None, "sender_name": None, "date": None,
     }
-    message = Message(7, storage, strategy)
+    message = Message.create_from_bytes(b"encoded", storage, strategy)
 
-    message.create_from_bytes(b"encoded")
-
-    assert (message.text, message.sent, message.sender_name, message.date) == (
-        None, None, None, None,
+    assert (message.id, message.text, message.sent, message.sender_name, message.date) == (
+        7, None, None, None, None,
     )
     storage.get_message.assert_not_called()
 
 
-def test_create_from_bytes_rejects_mismatched_id_without_changes(strategy):
+def test_create_from_bytes_uses_id_from_dictionary(strategy):
     storage = Mock(spec=IMessageStorage)
     strategy.deserialize_dict.return_value = {
         "id": 8, "text": "Other", "sent": False, "sender_name": "Bob",
         "date": "2027-01-01T00:00:00",
     }
-    message = stored_message(storage, strategy)
 
-    with pytest.raises(ValueError, match="ID"):
-        message.create_from_bytes(b"encoded")
+    message = Message.create_from_bytes(b"encoded", storage, strategy)
 
-    assert (message.text, message.sent, message.sender_name, message.date) == (
-        "Hello", True, "Alice", DATE,
-    )
+    assert message.id == 8
+    storage.get_message.assert_not_called()
 
 
-def test_create_from_bytes_rejects_invalid_date_without_changes(strategy):
+def test_create_from_bytes_rejects_invalid_date_without_storage_read(strategy):
     storage = Mock(spec=IMessageStorage)
     strategy.deserialize_dict.return_value = {
         "id": 7, "text": "Other", "sent": False, "sender_name": "Bob",
         "date": "not a date",
     }
-    message = stored_message(storage, strategy)
-
     with pytest.raises(ValueError):
-        message.create_from_bytes(b"encoded")
+        Message.create_from_bytes(b"encoded", storage, strategy)
 
-    assert (message.text, message.sent, message.sender_name, message.date) == (
-        "Hello", True, "Alice", DATE,
-    )
+    storage.get_message.assert_not_called()
 
 
-def test_create_from_bytes_missing_field_keeps_lazy_message(strategy):
+def test_create_from_bytes_rejects_missing_field_without_storage_read(strategy):
     storage = Mock(spec=IMessageStorage)
-    storage.get_message.return_value = stored_message(storage, strategy)
     strategy.deserialize_dict.return_value = {
         "id": 7, "text": "Other", "sent": False, "date": None,
     }
-    message = Message(7, storage, strategy)
 
     with pytest.raises(KeyError, match="sender_name"):
-        message.create_from_bytes(b"encoded")
+        Message.create_from_bytes(b"encoded", storage, strategy)
 
-    assert message.text == "Hello"
+    storage.get_message.assert_not_called()
 
 
-def test_create_from_bytes_keeps_message_when_strategy_fails(strategy):
+def test_create_from_bytes_propagates_strategy_failure_without_storage_read(strategy):
     storage = Mock(spec=IMessageStorage)
     strategy.deserialize_dict.side_effect = OSError("decode failed")
-    message = stored_message(storage, strategy)
 
     with pytest.raises(OSError, match="decode failed"):
-        message.create_from_bytes(b"encoded")
+        Message.create_from_bytes(b"encoded", storage, strategy)
 
-    assert (message.text, message.sent, message.sender_name, message.date) == (
-        "Hello", True, "Alice", DATE,
-    )
+    storage.get_message.assert_not_called()
 
 
+@pytest.mark.parametrize("message_id", (0, 7, 0x100000000))
 @pytest.mark.parametrize("date", (DATE, datetime(2026, 12, 28, 12, 30, 1, 123456, timezone.utc), None))
-def test_message_round_trip_through_dictionary_strategy(date, strategy):
+def test_message_round_trip_through_dictionary_strategy(message_id, date, strategy):
     storage = Mock(spec=IMessageStorage)
     strategy.serialize_dict.side_effect = lambda data: json.dumps(data).encode("utf-8")
     strategy.deserialize_dict.side_effect = lambda data: json.loads(data.decode("utf-8"))
     source = Message.from_fields(
-        7, storage, strategy, text="Привет", sent=False, sender_name="Alice", date=date,
+        message_id, storage, strategy, text="Привет", sent=False, sender_name="Alice", date=date,
     )
-    restored = Message(7, storage, strategy)
+    restored = Message.create_from_bytes(source.serialize(), storage, strategy)
 
-    restored.create_from_bytes(source.serialize())
-
-    assert (restored.text, restored.sent, restored.sender_name, restored.date) == (
-        "Привет", False, "Alice", date,
+    assert (restored.id, restored.text, restored.sent, restored.sender_name, restored.date) == (
+        message_id, "Привет", False, "Alice", date,
     )
     storage.get_message.assert_not_called()

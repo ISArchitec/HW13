@@ -2,11 +2,10 @@ from __future__ import annotations
 
 from datetime import datetime
 from threading import Lock
-from typing import TYPE_CHECKING, cast
+from typing import cast
 
-if TYPE_CHECKING:
-    from .i_message_storage import IMessageStorage
-    from .i_serialization_strategy import ISerializationStrategy
+from .i_message_storage import IMessageStorage
+from .i_serialization_strategy import ISerializationStrategy
 
 
 class Message:
@@ -114,19 +113,19 @@ class Message:
             }
         return self._strategy.serialize_dict(data)
 
-    def create_from_bytes(self, data: bytes) -> None:
-        fields = self._strategy.deserialize_dict(data)
-        if fields["id"] != self.id:
-            raise ValueError("Serialized message ID does not match this message")
+    @staticmethod
+    def create_from_bytes(
+        data: bytes, storage: IMessageStorage, strategy: ISerializationStrategy,
+    ) -> Message:
+        fields = strategy.deserialize_dict(data)
         date_value = fields["date"]
         date = datetime.fromisoformat(cast(str, date_value)) if date_value is not None else None
-        text = cast(str | None, fields["text"])
-        sent = cast(bool | None, fields["sent"])
-        sender_name = cast(str | None, fields["sender_name"])
-
-        with self._load_lock:
-            self._text = text
-            self._sent = sent
-            self._sender_name = sender_name
-            self._date = date
-            self._loaded = True
+        return Message.from_fields(
+            cast(int, fields["id"]),
+            storage,
+            strategy,
+            text=cast(str | None, fields["text"]),
+            sent=cast(bool | None, fields["sent"]),
+            sender_name=cast(str | None, fields["sender_name"]),
+            date=date,
+        )

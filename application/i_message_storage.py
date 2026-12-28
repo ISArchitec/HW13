@@ -1,14 +1,15 @@
 from abc import ABC, abstractmethod
+from typing import Generic, TypeVar
 
-from .message import Message
+message_t = TypeVar("message_t")
 
 
-class IMessageStorage(ABC):
+class IMessageStorage(ABC, Generic[message_t]):
     @abstractmethod
-    def get_message(self, id: int) -> Message:
-        """Return a fully loaded Message created with Message.from_fields()."""
+    def get_message(self, id: int) -> message_t:
+        """Return a fully loaded item for the requested ID."""
         ...
 
     @abstractmethod
-    def save_message(self, message: Message) -> None:
+    def save_message(self, message: message_t) -> None:
         ...
